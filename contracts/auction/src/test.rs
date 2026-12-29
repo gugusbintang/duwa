@@ -2,7 +2,7 @@ use super::*;
 use soroban_sdk::testutils::{Address as _, Ledger};
 
 const PERIOD: u64 = 86_400;
-/// 20.02 WIB = 13.02 UTC.
+/// 20:02 in Jakarta is 13:02 UTC.
 const OFFSET: u64 = 46_920;
 const ROUND: u64 = 20_000;
 const CLOSE: u64 = ROUND * PERIOD + OFFSET;
@@ -13,7 +13,7 @@ fn setup(env: &Env) -> AuctionClient<'_> {
     AuctionClient::new(env, &env.register(Auction, (PERIOD, OFFSET)))
 }
 
-/// Mencari peserta yang kebetulan mendapat kartu tertentu.
+/// Finds a participant who happens to get a matching card.
 fn user_with(client: &AuctionClient, side: Side, accepts: impl Fn(u32) -> bool) -> Address {
     loop {
         let user = Address::generate(&client.env);
@@ -74,7 +74,7 @@ fn everyone_filled_pays_one_price_with_most_volume() {
 
     let round = settle(&client);
     assert_eq!(round.outcome, Outcome::Matched);
-    // 108 dan 109 sama-sama mengisi dua pasang; 109 lebih dekat ke acuan.
+    // 108 and 109 both fill two pairs. 109 is closer to the reference.
     assert_eq!((round.price, round.volume), (109, 2));
     for user in [&cheap, &middle, &high, &low] {
         assert!(filled(&round, user));
@@ -228,4 +228,96 @@ fn full_round_settles_in_one_transaction() {
     env.ledger().set_timestamp(CLOSE);
     env.cost_estimate().budget().reset_default();
     assert_eq!(client.settle(&ROUND).volume, MAX_ORDERS / 2);
+}
+
+/// Plays one trial auction and returns the settled round.
+fn play_trial(client: &AuctionClient, user: &Address, limit: u32) -> Round {
+    client.place_trial(user, &1, &limit);
+    let closes_at = client.trial(user, &1).closes_at;
+    client.env.ledger().set_timestamp(closes_at);
+    client.settle_trial(user, &1)
+}
+
+fn trial_user(client: &AuctionClient, side: Side, reserve: u32) -> Address {
+    loop {
+        let user = Address::generate(&client.env);
+        let trial = client.trial(&user, &1);
+        if (trial.side, trial.reserve) == (side, reserve) {
+            return user;
+        }
+    }
+}
+
+#[test]
+fn trial_finds_a_price_for_every_card_and_extreme_limit() {
+    let env = Env::default();
+    let client = setup(&env);
+    env.cost_estimate().budget().reset_unlimited();
+    for (side, lowest, extreme, unfilled) in [
+        (Side::Sell, LOWEST_SELL_CARD, MAX_PRICE, 114),
+        (Side::Buy, LOWEST_BUY_CARD, MIN_PRICE, 106),
+    ] {
+        for reserve in lowest..lowest + CARD_VARIANTS {
+            for limit in [reserve, extreme] {
+                let user = trial_user(&client, side, reserve);
+                let round = play_trial(&client, &user, limit);
+                assert_eq!(round.outcome, Outcome::Matched);
+                assert!(round.volume >= 1);
+                assert_eq!(
+                    filled(&round, &user),
+                    limit == reserve && reserve != unfilled
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn trial_has_four_demo_traders_and_stays_out_of_the_daily_round() {
+    let env = Env::default();
+    let client = setup(&env);
+    let user = trial_user(&client, Side::Sell, 108);
+    let round = play_trial(&client, &user, 108);
+
+    assert_eq!((round.price, round.volume), (110, 2));
+    let demo = round.orders.iter().filter(|o| o.user == client.address);
+    assert_eq!((demo.count(), round.orders.len()), (4, 5));
+    assert_eq!(client.get(&ROUND).orders.len(), 0);
+    assert_eq!(client.settle_trial(&user, &1), round);
+}
+
+#[test]
+fn trial_follows_the_same_rules_as_the_daily_auction() {
+    let env = Env::default();
+    let client = setup(&env);
+    let user = trial_user(&client, Side::Sell, 108);
+    let start = env.ledger().timestamp();
+
+    assert_eq!(
+        client.try_place_trial(&user, &1, &107),
+        Err(Ok(Error::BreaksCard))
+    );
+    assert_eq!(
+        client.try_settle_trial(&user, &1),
+        Err(Ok(Error::OrderNotFound))
+    );
+    client.place_trial(&user, &1, &108);
+    assert_eq!(client.trial(&user, &1).closes_at, start + 120);
+    assert_eq!(
+        client.try_place_trial(&user, &1, &108),
+        Err(Ok(Error::AlreadyOrdered))
+    );
+    assert_eq!(
+        client.try_settle_trial(&user, &1),
+        Err(Ok(Error::RoundStillOpen))
+    );
+
+    client.cancel_trial(&user, &1);
+    assert_eq!(client.trial(&user, &1).closes_at, 0);
+    client.place_trial(&user, &1, &108);
+    env.ledger().set_timestamp(start + 90);
+    assert_eq!(
+        client.try_cancel_trial(&user, &1),
+        Err(Ok(Error::CancelLocked))
+    );
 }

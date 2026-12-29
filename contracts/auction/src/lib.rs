@@ -1,6 +1,6 @@
 #![no_std]
-//! Lelang satu harga: semua order yang terisi memakai satu harga yang sama.
-//! Token dan dolar di sini hanya untuk latihan, dicatat di kontrak, dan tidak bernilai uang.
+//! Uniform price auction: every filled order gets the same price.
+//! Orders and results are practice records. No token is held or moved by this contract.
 
 use core::cmp::Reverse;
 use soroban_sdk::{
@@ -8,11 +8,11 @@ use soroban_sdk::{
     Map, String, Vec,
 };
 
-/// Harga dalam sen dolar.
+/// Prices are in US cents.
 const MIN_PRICE: u32 = 50;
 const MAX_PRICE: u32 = 200;
 const PRICE_LEVELS: usize = (MAX_PRICE - MIN_PRICE + 1) as usize;
-/// Harga acuan, dan jarak terjauh yang masih dianggap wajar.
+/// Reference price, and how far from it an auction price may be.
 const REFERENCE_PRICE: u32 = 110;
 const MAX_DEVIATION: u32 = 5;
 
@@ -20,9 +20,11 @@ const LOWEST_SELL_CARD: u32 = 102;
 const LOWEST_BUY_CARD: u32 = 106;
 const CARD_VARIANTS: u32 = 13;
 
-/// Order tidak bisa dibatalkan di detik-detik terakhir.
+/// Orders cannot be cancelled in the last seconds.
 const LOCK_SECONDS: u64 = 30;
-/// Semua order satu lelang disimpan dan dihitung dalam satu transaksi, jadi jumlahnya dibatasi.
+/// A trial auction closes this long after the player places an order.
+const TRIAL_SECONDS: u64 = 120;
+/// All orders of a round are stored and settled in one transaction, so their number is capped.
 const MAX_ORDERS: u32 = 200;
 const MAX_ASSET_NAME: u32 = 40;
 
@@ -44,7 +46,8 @@ pub enum Outcome {
     TooFar = 3,
 }
 
-/// Setiap order bernilai satu kartu: 100 token.
+/// Every order is for one lot of 100 tokens.
+/// In a trial auction, orders whose user is this contract belong to demo traders.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Order {
@@ -60,9 +63,9 @@ pub struct Round {
     pub orders: Vec<Order>,
     pub outcome: Outcome,
     pub price: u32,
-    /// Jumlah pasangan penjual dan pembeli yang terisi.
+    /// Number of matched seller and buyer pairs.
     pub volume: u32,
-    /// Ledger tempat lelang dihitung, untuk mencari bukti transaksinya.
+    /// Ledger in which the round was settled, used to find the proof transaction.
     pub ledger: u32,
 }
 
@@ -74,6 +77,17 @@ pub struct Status {
     pub period: u64,
     pub side: Side,
     pub reserve: u32,
+}
+
+/// A private auction between one player and four demo traders.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Trial {
+    /// Zero until the player places an order.
+    pub closes_at: u64,
+    pub side: Side,
+    pub reserve: u32,
+    pub round: Round,
 }
 
 #[contracttype]
@@ -88,6 +102,7 @@ enum DataKey {
     Schedule,
     Round(u64),
     Interests(u64),
+    Trial(Address, u64),
 }
 
 #[contracterror]
@@ -112,12 +127,22 @@ pub struct Settled {
     pub volume: u32,
 }
 
+#[contractevent]
+pub struct TrialSettled {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub number: u64,
+    pub price: u32,
+    pub volume: u32,
+}
+
 #[contract]
 pub struct Auction;
 
 #[contractimpl]
 impl Auction {
-    /// Lelang nomor `n` tutup pada detik `n * period + offset`.
+    /// Round `n` closes at second `n * period + offset`.
     pub fn __constructor(env: Env, period: u64, offset: u64) {
         assert!(period > LOCK_SECONDS && offset < period);
         env.storage()
@@ -125,7 +150,7 @@ impl Auction {
             .set(&DataKey::Schedule, &(period, offset));
     }
 
-    /// Lelang yang sedang menerima order, beserta kartu peran untuk `user`.
+    /// The round that accepts orders now, with the role card of `user`.
     pub fn status(env: Env, user: Address) -> Status {
         let (period, offset) = schedule(&env);
         let round = (env.ledger().timestamp() + period - offset) / period;
@@ -145,13 +170,7 @@ impl Auction {
         if status.round != round {
             return Err(Error::RoundClosed);
         }
-        let keeps_card = match status.side {
-            Side::Sell => (status.reserve..=MAX_PRICE).contains(&limit),
-            Side::Buy => (MIN_PRICE..=status.reserve).contains(&limit),
-        };
-        if !keeps_card {
-            return Err(Error::BreaksCard);
-        }
+        check_limit(status.side, status.reserve, limit)?;
 
         let mut data = Self::get(env.clone(), round);
         if find_order(&data.orders, &user).is_some() {
@@ -182,7 +201,7 @@ impl Auction {
         Ok(())
     }
 
-    /// Boleh dipanggil siapa saja setelah lelang tutup. Hasilnya sama siapa pun yang memanggil.
+    /// Anyone can call this after the close. The result is the same whoever calls it.
     pub fn settle(env: Env, round: u64) -> Result<Round, Error> {
         if env.ledger().timestamp() < closes_at(&env, round) {
             return Err(Error::RoundStillOpen);
@@ -208,16 +227,92 @@ impl Auction {
         env.storage()
             .persistent()
             .get(&DataKey::Round(round))
-            .unwrap_or(Round {
-                orders: Vec::new(&env),
-                outcome: Outcome::Open,
-                price: 0,
-                volume: 0,
-                ledger: 0,
-            })
+            .unwrap_or(empty_round(&env))
     }
 
-    /// Jawaban "Punya aset yang susah dijual?", satu per peserta lelang.
+    /// Trial auction `number` of `user`. Trials never mix with the daily rounds.
+    pub fn trial(env: Env, user: Address, number: u64) -> Trial {
+        let key = DataKey::Trial(user.clone(), number);
+        env.storage().persistent().get(&key).unwrap_or_else(|| {
+            let (side, reserve) = card(&env, &user, number);
+            Trial {
+                closes_at: 0,
+                side,
+                reserve,
+                round: empty_round(&env),
+            }
+        })
+    }
+
+    /// Places the player's order together with four demo orders, and starts the clock.
+    pub fn place_trial(env: Env, user: Address, number: u64, limit: u32) -> Result<(), Error> {
+        user.require_auth();
+        let mut trial = Self::trial(env.clone(), user.clone(), number);
+        if trial.closes_at != 0 {
+            return Err(Error::AlreadyOrdered);
+        }
+        check_limit(trial.side, trial.reserve, limit)?;
+
+        trial.closes_at = env.ledger().timestamp() + TRIAL_SECONDS;
+        let mut add = |user: &Address, side: Side, limit: u32| {
+            trial.round.orders.push_back(Order {
+                user: user.clone(),
+                side,
+                limit,
+                filled: false,
+            });
+        };
+        add(&user, trial.side, limit);
+        let demo = env.current_contract_address();
+        for (side, limit) in demo_orders(trial.side) {
+            add(&demo, side, limit);
+        }
+        save(&env, &DataKey::Trial(user, number), &trial);
+        Ok(())
+    }
+
+    pub fn cancel_trial(env: Env, user: Address, number: u64) -> Result<(), Error> {
+        user.require_auth();
+        let trial = Self::trial(env.clone(), user.clone(), number);
+        if trial.closes_at == 0 {
+            return Err(Error::OrderNotFound);
+        }
+        if env.ledger().timestamp() + LOCK_SECONDS >= trial.closes_at {
+            return Err(Error::CancelLocked);
+        }
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Trial(user, number));
+        Ok(())
+    }
+
+    /// Like `settle`, for a trial auction.
+    pub fn settle_trial(env: Env, user: Address, number: u64) -> Result<Round, Error> {
+        let mut trial = Self::trial(env.clone(), user.clone(), number);
+        if trial.closes_at == 0 {
+            return Err(Error::OrderNotFound);
+        }
+        if env.ledger().timestamp() < trial.closes_at {
+            return Err(Error::RoundStillOpen);
+        }
+        if trial.round.outcome != Outcome::Open {
+            return Ok(trial.round);
+        }
+
+        clear(&mut trial.round);
+        trial.round.ledger = env.ledger().sequence();
+        save(&env, &DataKey::Trial(user.clone(), number), &trial);
+        TrialSettled {
+            user,
+            number,
+            price: trial.round.price,
+            volume: trial.round.volume,
+        }
+        .publish(&env);
+        Ok(trial.round)
+    }
+
+    /// Answer to "Do you own an asset that is hard to sell?", one per participant.
     pub fn interest(env: Env, user: Address, round: u64, answer: Interest) -> Result<(), Error> {
         user.require_auth();
         if answer.asset.is_empty() || answer.asset.len() > MAX_ASSET_NAME || answer.amount == 0 {
@@ -249,7 +344,7 @@ fn closes_at(env: &Env, round: u64) -> u64 {
     round.saturating_mul(period).saturating_add(offset)
 }
 
-/// Peran dan batas harga ditentukan sistem, bukan dipilih peserta.
+/// The role and its limit are assigned, not chosen by the participant.
 fn card(env: &Env, user: &Address, round: u64) -> (Side, u32) {
     let seed = (user.clone(), round).to_xdr(env);
     let hash = env.crypto().sha256(&seed).to_array();
@@ -258,6 +353,47 @@ fn card(env: &Env, user: &Address, round: u64) -> (Side, u32) {
         (Side::Sell, LOWEST_SELL_CARD + variant)
     } else {
         (Side::Buy, LOWEST_BUY_CARD + variant)
+    }
+}
+
+fn check_limit(side: Side, reserve: u32, limit: u32) -> Result<(), Error> {
+    let allowed = match side {
+        Side::Sell => reserve..=MAX_PRICE,
+        Side::Buy => MIN_PRICE..=reserve,
+    };
+    if allowed.contains(&limit) {
+        Ok(())
+    } else {
+        Err(Error::BreaksCard)
+    }
+}
+
+/// Two demo traders on each side. Whatever the player's limit is, at least one pair matches
+/// at an accepted price. They lean to the other side so that most cards get filled.
+fn demo_orders(player: Side) -> [(Side, u32); 4] {
+    match player {
+        Side::Sell => [
+            (Side::Sell, 106),
+            (Side::Sell, 115),
+            (Side::Buy, 114),
+            (Side::Buy, 113),
+        ],
+        Side::Buy => [
+            (Side::Buy, 114),
+            (Side::Buy, 105),
+            (Side::Sell, 106),
+            (Side::Sell, 107),
+        ],
+    }
+}
+
+fn empty_round(env: &Env) -> Round {
+    Round {
+        orders: Vec::new(env),
+        outcome: Outcome::Open,
+        price: 0,
+        volume: 0,
+        ledger: 0,
     }
 }
 
@@ -275,8 +411,8 @@ fn save<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &DataKey
     env.storage().instance().extend_ttl(max_ttl, max_ttl);
 }
 
-/// Memilih harga dengan volume terbesar. Jika seri: yang paling seimbang, lalu yang terdekat ke acuan.
-/// Saat satu sisi kelebihan order, harga terbaik didahulukan, lalu yang memasang lebih dulu.
+/// Picks the price with the most volume. Ties go to the best balance, then the closest to the reference.
+/// When one side has too many orders, the best price goes first, then the earliest order.
 fn clear(data: &mut Round) {
     let mut sells = [0u32; PRICE_LEVELS];
     let mut buys = [0u32; PRICE_LEVELS];
@@ -288,7 +424,7 @@ fn clear(data: &mut Round) {
         }
     }
 
-    // Setelah loop ini, sells[i] dan buys[i] berisi jumlah order yang harganya lebih baik dari level i.
+    // After this loop, sells[i] and buys[i] hold the number of orders with a better price than level i.
     let mut supply = 0;
     let mut demand: u32 = buys.iter().sum();
     let mut best = (0, Reverse(u32::MAX), Reverse(u32::MAX));
