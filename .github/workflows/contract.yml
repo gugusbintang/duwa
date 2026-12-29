@@ -2,6 +2,7 @@ name: contract
 on:
   push:
     paths: ["contracts/**", ".github/workflows/contract.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
