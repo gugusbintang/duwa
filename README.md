@@ -2,6 +2,8 @@
 
 **A daily two-minute auction where everyone gets the same fair price.**
 
+**Try it: [duwa-brown.vercel.app](https://duwa-brown.vercel.app)**
+
 <p>
   <img src="docs/card.jpg" width="280" alt="Role card: you have 100 tokens and need cash, do not sell below $1.13 per token" />
   <img src="docs/result.jpg" width="280" alt="Result: bought 100 tokens at $1.10, saving $2 against the limit" />
@@ -61,6 +63,7 @@ There is no backend and no database. The browser talks directly to Stellar, and 
 
 | Item | Where |
 |---|---|
+| Live app | [duwa-brown.vercel.app](https://duwa-brown.vercel.app) |
 | Contract on Stellar testnet | [`CBVFNJG3FCYWGINIBBVG74QBON3LBKDNJU2VRCA72OAUDHWEKCTOWUPG`](https://stellar.expert/explorer/testnet/contract/CBVFNJG3FCYWGINIBBVG74QBON3LBKDNJU2VRCA72OAUDHWEKCTOWUPG) |
 | Contract source | [`contracts/auction/src/lib.rs`](contracts/auction/src/lib.rs) |
 | Stellar integration | [`src/chain.ts`](src/chain.ts) |
