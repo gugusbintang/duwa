@@ -37,7 +37,7 @@ function show(html: string) {
 /** Menjalankan aksi tombol sekali saja, dan menampilkan alasan jika gagal. */
 async function run(button: HTMLButtonElement, busyLabel: string, action: () => Promise<void>) {
   const label = button.textContent;
-  const warning = find("[data-warning]");
+  const warning = (button.form ?? app).querySelector("[data-warning]")!;
   warning.textContent = "";
   button.disabled = true;
   button.textContent = busyLabel;
@@ -221,6 +221,7 @@ function askInterest(round: number) {
       <label for="amount">Perkiraan jumlah</label>
       <input id="amount" inputmode="numeric" autocomplete="off" />
       <p class="muted">Jawabanmu tersimpan tanpa nama, tetapi bisa dibaca siapa saja. Jangan tulis data pribadi.</p>
+      <p class="warning" data-warning role="alert"></p>
       <button>Kirim</button>
       <button type="button" class="link" id="skip">Lewati</button>
     </form>`;
