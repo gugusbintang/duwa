@@ -1,15 +1,12 @@
 # Duwa
 
-**A daily two-minute auction where everyone gets the same fair price.**
+**Duwa gives thinly traded assets one closing time a day, so buyers and sellers meet at one price instead of pushing it down.**
 
-**Try it: [duwa-brown.vercel.app](https://duwa-brown.vercel.app)**
+**Try it: [duwa-brown.vercel.app](https://duwa-brown.vercel.app)**. Click "Try a 2-minute auction". No wallet or sign-up is needed.
 
-<p>
-  <img src="docs/card.jpg" width="280" alt="Role card: you have 100 tokens and need cash, do not sell below $1.13 per token" />
-  <img src="docs/result.jpg" width="280" alt="Result: bought 100 tokens at $1.10, saving $2 against the limit" />
-</p>
+![Result page: sellers and buyers meet at one price on the auction board](docs/result.jpg)
 
-The app is in Indonesian. Every token in it is a practice token on Stellar testnet, not real money.
+Duwa runs on Stellar testnet with practice tokens, not real money. The contract records orders and results. It does not hold or move tokens.
 
 ## The problem
 
@@ -21,32 +18,39 @@ Some tokenized assets trade so rarely that a large sale pushes its own price dow
 | 10,000 | 1.1419 | 1.2% less |
 | 100,000 | 1.0377 | **10.2% less** |
 
-Buyers and sellers exist, but they arrive at different times. Duwa brings them together once a day, so they can trade with each other at one price.
+The problem is real for large sales, not for small ones. Buyers and sellers exist, but they arrive at different times. Duwa gives them one time to meet.
 
 ## How it works
 
-1. **Open the link.** You get a role card, such as "You have 100 tokens and need cash. Do not sell below $1.13."
-2. **Enter one number.** This is your limit price. You can place it any time before the auction closes.
-3. **Wait for the auction.** It runs from 20:00 to 20:02 Jakarta time (WIB).
-4. **See your result.** Everyone who trades gets the same price, and it is never worse than their limit.
+1. **Get a role card.** For example: "You have 100 tokens and need cash. Don't sell below $1.08 each."
+2. **Place one order.** The limit from your card is already filled in.
+3. **Wait for the close.** Orders lock in the last 30 seconds.
+4. **Watch the price form.** Sell orders and buy orders meet on the board, and everyone who trades gets the same price.
 
-A Soroban smart contract runs the auction:
+There are two ways to play:
 
-- **It picks the price that trades the most tokens.** If several prices tie, it takes the one with the best balance of buyers and sellers, then the one closest to the $1.10 reference.
+| | Trial auction | Daily auction |
+|---|---|---|
+| When | Any time. Closes 2 minutes after you place your order. | Closes every day at 13:02 UTC |
+| Other traders | Four demo traders, always labelled "Demo trader" | Real visitors only |
+| Counted in the pilot report | No | Yes |
+
+A Soroban smart contract runs both:
+
+- **It picks the price that matches the most tokens.** If several prices tie, it takes the one with the best balance of buyers and sellers, then the one closest to the $1.10 reference.
 - **It fills orders in a fair order.** When one side has too many orders, the best price goes first, then the earliest order.
 - **It cancels when the price is not reasonable.** If no prices meet, or the price is more than $0.05 from the reference, nobody trades and the page explains why.
-- **Anyone can trigger the calculation after closing.** The app does this when someone opens the result. The orders are already final, so the result is the same whoever triggers it.
+- **Anyone can trigger the calculation after the close.** The app does this when someone opens the result. The orders are already final, so the result is the same whoever triggers it.
 
 ## Key features
 
-- **No wallet needed:** the app creates a testnet account in your browser. You never see a key.
-- **One field, one button:** a price that breaks your card gets a warning before it is sent.
-- **Live countdown and number of participants.**
-- **Cancel any time** until the last 30 seconds.
-- **Calendar reminder** without giving an email or phone number.
-- **Result page you can share,** with a link to the transaction that proves it.
-- **One question after each auction:** "Do you own an asset that is hard to sell?" Answers have no name attached and are stored on the public testnet.
-- **Pilot report:** `npm run report` shows participants, filled orders and answers from the last 7 auctions.
+- **A full auction in two minutes,** at any time of day, that always finds a price.
+- **No wallet needed:** the app creates a testnet account in your browser.
+- **An auction board** that shows the clock and the number of orders before the close, and every order after it.
+- **Warnings before you send** a price that breaks your card or can never be filled.
+- **A result page you can share,** with a link to the transaction that proves it.
+- **Times in your own time zone,** and a calendar reminder without giving an email.
+- **Pilot report:** `npm run report` shows participants, filled orders and answers from the last 7 daily auctions.
 
 ## Tech stack
 
@@ -55,19 +59,22 @@ A Soroban smart contract runs the auction:
 | Web app | TypeScript, Vite, `@stellar/stellar-sdk` 17.5 |
 | Smart contract | Rust, `soroban-sdk` 30.1 |
 | Network | Stellar testnet, Stellar RPC, Friendbot |
-| Tests | Node.js test runner, Cargo, GitHub Actions |
+| Tests | Node.js test runner, Cargo, GitHub Actions on every push |
 
 There is no backend and no database. The browser talks directly to Stellar, and the contract stores every order and result.
+
+**Next step:** use real testnet tokens, so that orders deposit them and the auction swaps them in one transaction.
 
 ## Hackathon requirements
 
 | Item | Where |
 |---|---|
 | Live app | [duwa-brown.vercel.app](https://duwa-brown.vercel.app) |
-| Contract on Stellar testnet | [`CBVFNJG3FCYWGINIBBVG74QBON3LBKDNJU2VRCA72OAUDHWEKCTOWUPG`](https://stellar.expert/explorer/testnet/contract/CBVFNJG3FCYWGINIBBVG74QBON3LBKDNJU2VRCA72OAUDHWEKCTOWUPG) |
+| Contract on Stellar testnet | [`CBSXBCZTACY3GXKUH23NHBE5FR33S7DIVS7HROZP7Y45AYPXJUMZQH7P`](https://stellar.expert/explorer/testnet/contract/CBSXBCZTACY3GXKUH23NHBE5FR33S7DIVS7HROZP7Y45AYPXJUMZQH7P) |
 | Contract source | [`contracts/auction/src/lib.rs`](contracts/auction/src/lib.rs) |
 | Stellar integration | [`src/chain.ts`](src/chain.ts) |
-| Example auction transaction | [4 participants, 200 tokens traded at $1.10](https://stellar.expert/explorer/testnet/tx/593438bffc00a8dd8cf5e785da8dd81752b3c2886e828059decdfe5d0dc95fd1) |
+| Example trial auction, with four demo traders | [Result page](https://duwa-brown.vercel.app/?trial=GDM6DBN2N6EYAMO6AOUO6RBF5DM6USTLBFG7TJ6B5477GN33D6AQLOJ6.2) and [its transaction](https://stellar.expert/explorer/testnet/tx/67359c570e14b39bc7acc3ffe149ff2c5617ab2473a12b531d0f44fc93e331b5) |
+| License | [MIT](LICENSE) |
 
 **Run it.** You need [Node.js](https://nodejs.org) 22.18 or newer.
 
@@ -84,11 +91,5 @@ Open http://localhost:5173. No keys or accounts are needed.
 
 ```bash
 npm test                        # app rules
-cd contracts && cargo test   # contract, needs Rust
-```
-
-**Try a full auction in five minutes.** The daily auction closes once a day, so there is also a test contract that closes every 5 minutes. Create a file named `.env.local` with this line, then restart `npm run dev`:
-
-```text
-VITE_CONTRACT_ID=CDMKPJHCJU4Q6NTQ3ASJ3C5YTDOHYYL4RZQCJU7BLM7TTTXMOMCZQAYK
+cd contracts && cargo test     # contract, needs Rust
 ```

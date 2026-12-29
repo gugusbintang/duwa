@@ -1,30 +1,31 @@
-// Satu-satunya tempat yang berbicara dengan Stellar testnet.
+// The only place that talks to Stellar testnet.
 import { Account, Address, Contract, Keypair, Networks, TransactionBuilder, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
-import type { Round, Status } from "./market.ts";
+import type { Round, Status, Trial } from "./market.ts";
 
-export const CONTRACT_ID: string = import.meta.env?.VITE_CONTRACT_ID ?? "CBVFNJG3FCYWGINIBBVG74QBON3LBKDNJU2VRCA72OAUDHWEKCTOWUPG";
+export const CONTRACT_ID: string = import.meta.env?.VITE_CONTRACT_ID ?? "CBSXBCZTACY3GXKUH23NHBE5FR33S7DIVS7HROZP7Y45AYPXJUMZQH7P";
 const FRIENDBOT_URL = "https://friendbot.stellar.org";
 const EXPLORER_URL = "https://stellar.expert/explorer/testnet";
 const FEE = "1000000";
 const TX_TIMEOUT_SECONDS = 30;
-const MAX_ATTEMPTS = 4;
-const RETRY_MS = 2_000;
+const MAX_ATTEMPTS = 8;
+/** Random up to this long, so that colliding orders do not collide again. */
+const RETRY_MS = 6_000;
 
 export const server = new rpc.Server("https://soroban-testnet.stellar.org");
 
-/** Urutannya mengikuti `enum Error` di kontrak. */
+/** In the order of `enum Error` in the contract. */
 const CONTRACT_ERRORS = [
-  "Lelang ini sudah tutup. Muat ulang halaman untuk ikut lelang berikutnya.",
-  "Lelang belum tutup.",
-  "Kamu sudah memasang order di lelang ini.",
-  "Order tidak ditemukan.",
-  "Harga ini melanggar batas kartumu.",
-  "Order tidak bisa dibatalkan di 30 detik terakhir.",
-  "Lelang ini sudah penuh. Coba lagi besok.",
-  "Isi nama aset (paling panjang 40 huruf) dan jumlahnya.",
+  "This auction is closed. Reload the page to join the next one.",
+  "The auction hasn’t closed on Stellar yet.",
+  "You already placed an order in this auction.",
+  "Order not found.",
+  "This price breaks the limit on your card.",
+  "Orders can’t be cancelled in the last 30 seconds.",
+  "This auction is full. Please try again tomorrow.",
+  "Enter an asset name (up to 40 letters) and an amount.",
 ];
 
-/** Penolakan dari aturan lelang, dengan pesan yang siap ditampilkan. */
+/** Refused by the auction rules. The message is ready to show. */
 export class AuctionError extends Error {}
 
 const u64 = (value: number) => nativeToScVal(value, { type: "u64" });
@@ -44,12 +45,12 @@ function toError(message: string): Error {
   return known ? new AuctionError(known) : new Error(message);
 }
 
-/** Membaca kontrak lewat simulasi: gratis dan tidak butuh akun. */
+/** Reads the contract with a simulation: free, and no account needed. */
 async function read(method: string, args: xdr.ScVal[]) {
   const reader = new Account(Keypair.random().publicKey(), "0");
   const result = await server.simulateTransaction(buildCall(reader, method, args));
   if (!rpc.Api.isSimulationSuccess(result) || !result.result) {
-    throw toError("error" in result ? result.error : `Simulasi ${method} tanpa hasil`);
+    throw toError("error" in result ? result.error : `Simulation of ${method} returned nothing`);
   }
   return scValToNative(result.result.retval);
 }
@@ -61,12 +62,17 @@ export async function getStatus(user: string): Promise<Status> {
 
 export const getRound = (round: number): Promise<Round> => read("get", [u64(round)]);
 
+export async function getTrial(user: string, number: number): Promise<Trial> {
+  const { closes_at, side, reserve, round } = await read("trial", [address(user), u64(number)]);
+  return { closesAt: Number(closes_at), side, reserve, round };
+}
+
 export const getInterests = (round: number): Promise<Record<string, { asset: string; amount: bigint }>> =>
   read("interests", [u64(round)]);
 
 const funded = new Map<string, Promise<void>>();
 
-/** Membuat akun testnet jika belum ada. Aman dipanggil berkali-kali. */
+/** Creates the testnet account if it does not exist. Safe to call many times. */
 export function ensureFunded(user: string): Promise<void> {
   let work = funded.get(user);
   if (!work) {
@@ -83,19 +89,19 @@ async function fund(user: string): Promise<void> {
   const exists = () => server.getAccount(user).then(() => true, () => false);
   if (await exists()) return;
   const response = await fetch(`${FRIENDBOT_URL}?addr=${user}`);
-  // Friendbot juga menolak kalau akunnya baru saja dibuat dari tab lain.
-  if (!response.ok && !(await exists())) throw new Error(`Friendbot menjawab ${response.status}`);
+  // Friendbot also refuses when another tab has just created the account.
+  if (!response.ok && !(await exists())) throw new Error(`Friendbot answered ${response.status}`);
 }
 
 /**
- * Semua order satu lelang ada di satu data, jadi dua order di detik yang sama bisa bertabrakan.
- * Aman diulang: kontrak menolak order ganda dan hanya menghitung lelang sekali.
+ * All orders of a round share one entry, so two orders in the same second can collide.
+ * Safe to repeat: the contract refuses a second order and settles an auction only once.
  */
 async function write(keypair: Keypair, method: string, args: xdr.ScVal[]): Promise<void> {
   await ensureFunded(keypair.publicKey());
   let failure = "";
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, Math.random() * RETRY_MS));
     const account = await server.getAccount(keypair.publicKey());
     const call = buildCall(account, method, args);
     const simulation = await server.simulateTransaction(call);
@@ -107,9 +113,9 @@ async function write(keypair: Keypair, method: string, args: xdr.ScVal[]): Promi
     if (status === "PENDING") {
       const result = await server.pollTransaction(hash, { attempts: TX_TIMEOUT_SECONDS });
       if (result.status === rpc.Api.GetTransactionStatus.SUCCESS) return;
-      failure = `Transaksi ${hash}: ${result.status}`;
+      failure = `Transaction ${hash}: ${result.status}`;
     } else {
-      failure = `Transaksi ${hash}: ${status}`;
+      failure = `Transaction ${hash}: ${status}`;
     }
   }
   throw new Error(failure);
@@ -123,6 +129,17 @@ export const cancelOrder = (keypair: Keypair, round: number) =>
 
 export const settleRound = (keypair: Keypair, round: number) => write(keypair, "settle", [u64(round)]);
 
+const trialArgs = (user: string, number: number) => [address(user), u64(number)];
+
+export const placeTrial = (keypair: Keypair, number: number, limit: number) =>
+  write(keypair, "place_trial", [...trialArgs(keypair.publicKey(), number), u32(limit)]);
+
+export const cancelTrial = (keypair: Keypair, number: number) =>
+  write(keypair, "cancel_trial", trialArgs(keypair.publicKey(), number));
+
+export const settleTrial = (keypair: Keypair, user: string, number: number) =>
+  write(keypair, "settle_trial", trialArgs(user, number));
+
 export const sendInterest = (keypair: Keypair, round: number, asset: string, amount: number) =>
   write(keypair, "interest", [
     address(keypair.publicKey()),
@@ -130,18 +147,21 @@ export const sendInterest = (keypair: Keypair, round: number, asset: string, amo
     nativeToScVal({ asset, amount }, { type: { asset: ["symbol", "string"], amount: ["symbol", "u64"] } }),
   ]);
 
-/** Link transaksi yang menghitung lelang. RPC hanya menyimpan 7 hari, setelah itu link mengarah ke ledger-nya. */
-export async function proofUrl(round: number, ledger: number): Promise<string> {
+/**
+ * Link to the transaction that settled the auction. `topics` are the topics of its event.
+ * RPC keeps events for 7 days. After that the link goes to the ledger.
+ */
+export async function proofUrl(ledger: number, ...topics: (string | number)[]): Promise<string> {
   try {
     const { events } = await server.getEvents({
       startLedger: ledger,
       endLedger: ledger + 1,
       filters: [{ type: "contract", contractIds: [CONTRACT_ID] }],
     });
-    const settled = events.find((event) => Number(scValToNative(event.topic[1])) === round);
+    const settled = events.find((event) => event.topic.slice(1).map((topic) => String(scValToNative(topic))).join() === topics.join());
     if (settled) return `${EXPLORER_URL}/tx/${settled.txHash}`;
   } catch (error) {
-    console.warn("Transaksi lelang tidak ditemukan di RPC:", error);
+    console.warn("The settlement was not found on RPC:", error);
   }
   return `${EXPLORER_URL}/ledger/${ledger}`;
 }

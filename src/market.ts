@@ -1,107 +1,141 @@
-// Aturan dan kalimat yang dilihat peserta. Tidak menyentuh jaringan atau halaman.
+// Rules and texts the player sees. Does not touch the network or the page.
 export const Side = { Sell: 0, Buy: 1 } as const;
 export const Outcome = { Open: 0, Matched: 1, NoMatch: 2, TooFar: 3 } as const;
 
-/** Harga dalam sen dolar, waktu dalam detik. */
-export type Status = { round: number; closesAt: number; period: number; side: number; reserve: number };
+/** Prices are in US cents, times in seconds. */
+export type Card = { side: number; reserve: number };
+export type Status = Card & { round: number; closesAt: number; period: number };
 export type Order = { user: string; side: number; limit: number; filled: boolean };
 export type Round = { orders: Order[]; outcome: number; price: number; volume: number; ledger: number };
+/** `closesAt` is 0 until the player places an order. */
+export type Trial = Card & { closesAt: number; round: Round };
 export type Message = { title: string; detail: string };
 
 export const LOT = 100;
-export const AUCTION_SECONDS = 120;
+export const TRIAL_SECONDS = 120;
 export const LOCK_SECONDS = 30;
-/** Batas yang diterima kontrak. */
-const MIN_PRICE = 50;
-const MAX_PRICE = 200;
+const AUCTION_SECONDS = 120;
+/** The contract cancels an auction whose price is outside this range. */
+export const LOWEST_PRICE = 105;
+export const HIGHEST_PRICE = 115;
+const REFERENCE_PRICE = 110;
 
-export const money = (cents: number) => `$${(cents / 100).toFixed(2).replace(".", ",")}`;
+export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-/** Menerima "1,09", "1.09", atau "$1,09". Mengembalikan null jika bukan harga. */
+/** Accepts "1.09", "1,09" or "$1.09". Returns null if it is not a price. */
 export function parsePrice(text: string): number | null {
   const match = /^\$?\s*(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(text.trim());
   return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
 }
 
-/** Peringatan sebelum order dikirim, atau null jika harganya boleh. */
-export function priceWarning({ side, reserve }: Status, price: number | null): string | null {
-  if (price === null) return "Tulis harga seperti ini: 1,10";
-  if (side === Side.Sell && price < reserve) return `Terlalu murah. Kartumu melarang jual di bawah ${money(reserve)}.`;
-  if (side === Side.Buy && price > reserve) return `Terlalu mahal. Kartumu melarang beli di atas ${money(reserve)}.`;
-  if (price > MAX_PRICE) return `Harga tertinggi yang bisa dipasang ${money(MAX_PRICE)}.`;
-  if (price < MIN_PRICE) return `Harga terendah yang bisa dipasang ${money(MIN_PRICE)}.`;
+/** Why this price should not be sent, or null if it is fine. */
+export function priceWarning({ side, reserve }: Card, price: number | null): string | null {
+  if (price === null) return "Enter a price like 1.10";
+  if (side === Side.Sell) {
+    if (price < reserve) return `Too low. Your card says don’t sell below ${money(reserve)}.`;
+    if (price > HIGHEST_PRICE) return `This can’t be filled. The auction price is never above ${money(HIGHEST_PRICE)}.`;
+  } else {
+    if (price > reserve) return `Too high. Your card says don’t pay more than ${money(reserve)}.`;
+    if (price < LOWEST_PRICE) return `This can’t be filled. The auction price is never below ${money(LOWEST_PRICE)}.`;
+  }
   return null;
 }
 
-export function describeRound({ outcome, orders, price, volume }: Round): Message {
-  if (!orders.length) return { title: "Tidak ada peserta", detail: "Tidak ada yang memasang order di lelang ini." };
-  if (outcome === Outcome.Matched) {
-    return { title: `Harga lelang ${money(price)}`, detail: `${volume * LOT} token berpindah tangan, semuanya di harga ini.` };
-  }
-  const reason =
-    outcome === Outcome.TooFar
-      ? `Harga yang terbentuk, ${money(price)}, terlalu jauh dari harga wajar.`
-      : "Tidak ada penjual dan pembeli yang harganya bertemu.";
-  return { title: "Lelang batal", detail: `${reason} Semua titipan sudah kembali.` };
+/** The result of the whole auction. `label` is "Today’s price" or "Auction price". */
+export function describeRound({ outcome, orders, price, volume }: Round, label: string): Message {
+  if (!orders.length) return { title: "No orders in this auction", detail: "Nobody placed an order this time." };
+  if (outcome === Outcome.Matched) return { title: `${label}: ${money(price)}`, detail: `${volume * LOT} tokens matched.` };
+  return {
+    title: "No trade this time",
+    detail:
+      outcome === Outcome.TooFar
+        ? `Orders met at ${money(price)}, too far from the ${money(REFERENCE_PRICE)} reference price.`
+        : "No buyer and seller agreed on a price.",
+  };
 }
 
-export function describeOrder({ outcome, price }: Round, { side, limit, filled }: Order): Message {
+/** The result of one order in an auction that found a price. */
+export function describeOrder({ price }: Round, { side, limit, filled }: Order): Message {
   const selling = side === Side.Sell;
   if (filled) {
-    // 100 token × selisih dalam sen = selisih dalam dolar.
+    // 100 tokens × difference in cents = difference in dollars.
     const gain = Math.abs(price - limit);
-    const detail = selling ? `Kamu dapat $${gain} lebih banyak dari batasmu.` : `Kamu hemat $${gain} dari batasmu.`;
     return {
-      title: `${selling ? "Terjual" : "Terbeli"} ${LOT} token di ${money(price)}`,
-      detail: gain ? detail : "Pas di harga batasmu.",
+      title: `${selling ? "Sold" : "Bought"} ${LOT} tokens at ${money(price)}`,
+      detail: gain ? `That’s $${gain} ${selling ? "above" : "below"} your limit.` : "That’s exactly your limit.",
     };
   }
-
-  const returned = `${selling ? `${LOT} token` : "Uang"} titipanmu sudah kembali.`;
-  if (outcome !== Outcome.Matched) return { title: "Ordermu tidak terisi", detail: returned };
   const withinLimit = selling ? limit <= price : limit >= price;
-  const reason = withinLimit
-    ? `Harganya cocok, tetapi ${selling ? "penjual lebih banyak daripada pembeli" : "pembeli lebih banyak daripada penjual"}.`
-    : `Batasmu ${money(limit)}, harga lelang ${money(price)}.`;
-  return { title: "Ordermu tidak terisi", detail: `${reason} ${returned}` };
+  return {
+    title: "Your order wasn’t filled",
+    detail: withinLimit
+      ? `There were more ${selling ? "sellers than buyers" : "buyers than sellers"} at ${money(price)}.`
+      : `Your limit was ${money(limit)} and the price was ${money(price)}.`,
+  };
 }
 
-export const clock = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+/** Orders on the board: one tile for every group with the same side, price and result. */
+export type Tile = { side: number; limit: number; count: number; filled: boolean; label: string; start: number; end: number };
 
-export const day = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Jakarta" });
-
-export function countdown(closesAt: number, now: number): string {
-  const untilStart = closesAt - AUCTION_SECONDS - now;
-  return untilStart > 0 ? `Lelang mulai dalam ${duration(untilStart)}` : `Lelang berlangsung, tutup dalam ${duration(Math.max(0, closesAt - now))}`;
+/** `start` and `end` are how many orders stand before the tile, on its own row and on the price row. */
+export function boardTiles({ orders }: Round, player: string, demo: string): Tile[] {
+  const tiles = new Map<string, Tile>();
+  for (const { user, side, limit, filled } of orders) {
+    const label = user === player ? "You" : user === demo ? "Demo trader" : "";
+    // Prices outside the accepted range share the first and last row.
+    const row = Math.min(HIGHEST_PRICE, Math.max(LOWEST_PRICE, limit));
+    const key = [side, row, filled, label].join();
+    const tile = tiles.get(key);
+    // Demo traders stay separate, so each of them carries its label.
+    if (tile && !label) tile.count++;
+    else tiles.set(tile ? `${key},${tiles.size}` : key, { side, limit: row, count: 1, filled, label, start: 0, end: 0 });
+  }
+  const used = new Map<string, number>();
+  const take = (key: string, count: number) => {
+    const before = used.get(key) ?? 0;
+    used.set(key, before + count);
+    return before;
+  };
+  return [...tiles.values()].map((tile) => ({
+    ...tile,
+    start: take(`${tile.side},${tile.limit}`, tile.count),
+    end: tile.filled ? take(`${tile.side}`, tile.count) : 0,
+  }));
 }
 
-function duration(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours) return `${hours} jam ${minutes} menit`;
-  return `${minutes}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+/** Times follow the time zone of the reader. */
+export const clock = (seconds: number, timeZone?: string) =>
+  new Date(seconds * 1000).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit", timeZone, timeZoneName: "short" });
+
+export const day = (seconds: number, timeZone?: string) =>
+  new Date(seconds * 1000).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short", timeZone });
+
+export function duration(seconds: number): string {
+  const left = Math.max(0, Math.ceil(seconds));
+  const hours = Math.floor(left / 3600);
+  const minutes = Math.floor((left % 3600) / 60);
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${minutes}:${String(left % 60).padStart(2, "0")}`;
 }
 
-/** File kalender dengan pengingat 10 menit sebelum lelang. */
+/** Calendar file with a reminder 10 minutes before the auction. */
 export function calendarFile(closesAt: number, url: string): string {
   const stamp = (seconds: number) => new Date(seconds * 1000).toISOString().replace(/[-:]|\.\d+/g, "");
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Duwa//ID",
+    "PRODID:-//Duwa//EN",
     "BEGIN:VEVENT",
-    `UID:lelang-${closesAt}@duwa`,
+    `UID:auction-${closesAt}@duwa`,
     `DTSTAMP:${stamp(closesAt - AUCTION_SECONDS)}`,
     `DTSTART:${stamp(closesAt - AUCTION_SECONDS)}`,
     `DTEND:${stamp(closesAt)}`,
-    "SUMMARY:Duwa",
+    "SUMMARY:Duwa auction",
     `DESCRIPTION:${url}`,
     `URL:${url}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
-    "DESCRIPTION:Lelang mulai 10 menit lagi",
+    "DESCRIPTION:The Duwa auction starts in 10 minutes",
     "TRIGGER:-PT10M",
     "END:VALARM",
     "END:VEVENT",

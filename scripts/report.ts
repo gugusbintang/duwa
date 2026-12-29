@@ -1,4 +1,5 @@
-// Ringkasan pilot: peserta, order terisi, dan jawaban minat dari 7 lelang terakhir.
+// Pilot report: participants, filled orders and answers from the last 7 daily auctions.
+// Trial auctions are stored apart from the daily rounds, so demo traders never show up here.
 import { Keypair } from "@stellar/stellar-sdk";
 import { getInterests, getRound, getStatus } from "../src/chain.ts";
 import { money } from "../src/market.ts";
@@ -12,12 +13,12 @@ const rounds = await Promise.all(
 
 console.table(
   rounds.map(({ number, round }) => ({
-    lelang: number,
-    peserta: round.orders.length,
-    terisi: round.orders.filter((order) => order.filled).length,
-    harga: round.price ? money(round.price) : "-",
+    auction: number,
+    participants: round.orders.length,
+    filled: round.orders.filter((order) => order.filled).length,
+    price: round.price ? money(round.price) : "-",
   })),
 );
 const filledUsers = new Set(rounds.flatMap(({ round }) => round.orders.filter((order) => order.filled).map((order) => order.user)));
-console.log(`Peserta berbeda yang ordernya terisi: ${filledUsers.size}`);
+console.log(`Different participants with a filled order: ${filledUsers.size}`);
 console.table(rounds.flatMap(({ interests }) => Object.values(interests)));
