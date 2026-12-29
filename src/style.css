@@ -1,0 +1,43 @@
+:root {
+  --ink: #17211f;
+  --muted: #5b6764;
+  --paper: #f7f5ef;
+  --line: #cfd3cc;
+  --green: #123c36;
+  --sell: #ffc857;
+  --buy: #a9dccb;
+  --alert: #a62b1f;
+  color-scheme: light;
+  font: 18px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+.practice { margin: 0; padding: 0.4rem 1rem; background: var(--green); color: #fff; font-size: 0.85rem; font-weight: 600; text-align: center; }
+header, main { max-width: 30rem; margin: 0 auto; padding: 1rem 1.25rem 0; }
+main { padding-bottom: 3rem; }
+header a { color: var(--green); font-weight: 800; text-decoration: none; }
+a { color: var(--green); }
+h1 { margin: 0; font-size: 1.6rem; line-height: 1.2; text-wrap: balance; }
+h2 { margin: 1.5rem 0 0.25rem; font-size: 1.2rem; line-height: 1.3; }
+p { margin: 0.5rem 0; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.card { margin-bottom: 1.5rem; padding: 1.25rem; border-radius: 1rem; }
+.sell { background: var(--sell); }
+.buy { background: var(--buy); }
+.role { margin: 0 0 0.5rem; font-size: 0.9rem; font-weight: 600; }
+.rule { margin: 0.75rem 0 0; }
+label { display: block; margin-top: 0.75rem; font-weight: 600; }
+input { width: 100%; padding: 0.7rem 0.8rem; border: 2px solid var(--line); border-radius: 0.7rem; background: #fff; color: inherit; font: inherit; }
+.price { position: relative; margin-top: 0.4rem; font-size: 1.8rem; font-weight: 700; }
+.price span { position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); }
+.price input { padding-left: 2.2rem; font-variant-numeric: tabular-nums; }
+.price input::placeholder { color: #b3b9b4; }
+button { width: 100%; min-height: 3.2rem; margin-top: 0.5rem; border: 0; border-radius: 0.7rem; background: var(--green); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: 0.6; cursor: wait; }
+button.link { min-height: 2.75rem; background: none; color: var(--green); font-weight: 400; text-decoration: underline; }
+:focus-visible { outline: 3px solid #2f7fd1; outline-offset: 2px; }
+.warning { color: var(--alert); font-weight: 600; }
+.warning:empty { display: none; }
+.countdown { margin-top: 1.5rem; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.countdown + .muted { margin-top: 0; }
+.interest { margin-top: 1.5rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
