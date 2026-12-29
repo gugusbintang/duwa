@@ -131,7 +131,12 @@ fn rejects_duplicate_order_and_price_that_breaks_card() {
     let buyer = user_with(&client, Side::Buy, |_| true);
     let below = client.status(&seller).reserve - 1;
     let above = client.status(&buyer).reserve + 1;
-    for (user, limit) in [(&seller, below), (&seller, 201), (&buyer, above), (&buyer, 49)] {
+    for (user, limit) in [
+        (&seller, below),
+        (&seller, 201),
+        (&buyer, above),
+        (&buyer, 49),
+    ] {
         assert_eq!(
             client.try_place(user, &ROUND, &limit),
             Err(Ok(Error::BreaksCard))
@@ -184,12 +189,18 @@ fn stores_interest_only_from_participants() {
     };
 
     client.interest(&user, &ROUND, &answer);
-    assert_eq!(client.interests(&ROUND).get(user.clone()), Some(answer.clone()));
+    assert_eq!(
+        client.interests(&ROUND).get(user.clone()),
+        Some(answer.clone())
+    );
     assert_eq!(
         client.try_interest(&Address::generate(&env), &ROUND, &answer),
         Err(Ok(Error::OrderNotFound))
     );
-    let empty = Interest { amount: 0, ..answer };
+    let empty = Interest {
+        amount: 0,
+        ..answer
+    };
     assert_eq!(
         client.try_interest(&user, &ROUND, &empty),
         Err(Ok(Error::InvalidInterest))
