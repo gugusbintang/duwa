@@ -224,7 +224,10 @@ function showCard(game: Game) {
     warning.textContent = message ?? "";
     return !message;
   };
-  input.onchange = check;
+  // Clear while typing, not on blur: a warning that changes during a click moves the button away from it.
+  input.oninput = () => {
+    warning.textContent = "";
+  };
   find<HTMLFormElement>("form").onsubmit = (event) => {
     event.preventDefault();
     if (!check()) return input.focus();
