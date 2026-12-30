@@ -6,9 +6,9 @@
 
 **Try it: [duwa-brown.vercel.app](https://duwa-brown.vercel.app)**. Click "Try a 2-minute auction". No wallet or sign-up is needed.
 
-**Watch the one-minute demo:**
+**[Watch the one-minute demo](https://drive.google.com/file/d/1j-aoafiGk4FZy0sD0a8VNz2H8af2WGbG/view?usp=sharing)**
 
-[![Demo video: every order meets at one price](docs/video.jpg)](docs/duwa-demo.mp4)
+[![Demo video: every order meets at one price](docs/video.jpg)](https://drive.google.com/file/d/1j-aoafiGk4FZy0sD0a8VNz2H8af2WGbG/view?usp=sharing)
 
 ![Result page: sellers and buyers meet at one price on the auction board](docs/result.jpg)
 
