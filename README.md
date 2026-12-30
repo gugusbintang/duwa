@@ -1,8 +1,14 @@
+<img src="public/logo.svg" width="96" alt="Duwa logo: a goddess holding a balanced scale">
+
 # Duwa
 
 **Duwa gives thinly traded assets one closing time a day, so buyers and sellers meet at one price instead of pushing it down.**
 
 **Try it: [duwa-brown.vercel.app](https://duwa-brown.vercel.app)**. Click "Try a 2-minute auction". No wallet or sign-up is needed.
+
+**Watch the one-minute demo:**
+
+[![Demo video: every order meets at one price](docs/video.jpg)](docs/duwa-demo.mp4)
 
 ![Result page: sellers and buyers meet at one price on the auction board](docs/result.jpg)
 
@@ -19,6 +25,16 @@ Some tokenized assets trade so rarely that a large sale pushes its own price dow
 | 100,000 | 1.0377 | **10.2% less** |
 
 The problem is real for large sales, not for small ones. Buyers and sellers exist, but they arrive at different times. Duwa gives them one time to meet.
+
+## Who it is for
+
+- **People who hold tokenized assets that rarely trade,** and want to sell a large amount without pushing the price down.
+- **Buyers who want those assets,** but find too few sellers at any one moment.
+- **Issuers of small or new tokenized assets,** who want to give their holders a regular time to trade.
+
+Duwa does not suit small or urgent sales. In the table above, selling 100 USDY in a pool costs almost nothing and takes seconds.
+
+We have not confirmed demand yet. The daily auction asks participants whether they own an asset that is hard to sell, and `npm run report` shows the answers.
 
 ## How it works
 

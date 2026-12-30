@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Duwa: a blindfolded goddess whose arms hold a balanced scale">
+  <rect width="512" height="512" rx="104" fill="#0b2521"/>
+  <g fill="none" stroke="#f1f3ee" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M50 312 104 190l54 122M354 312l54-122 54 122"/>
+  </g>
+  <path d="M40 308h128a64 60 0 0 1-128 0z" fill="#ffc857"/>
+  <path d="M344 308h128a64 60 0 0 1-128 0z" fill="#a9dccb"/>
+  <g fill="#f1f3ee">
+    <path d="M256 172c-54 0-92 14-146 6a13 13 0 0 0-4 26c48 8 86 4 116 2 4 26 2 42-6 62-18 52-34 104-42 170 26 12 54 16 82 16s56-4 82-16c-8-66-24-118-42-170-8-20-10-36-6-62 30 2 68 6 116-2a13 13 0 0 0-4-26c-54 8-92-6-146-6z"/>
+    <path d="M242 140h28v44h-28z"/>
+    <circle cx="256" cy="56" r="17"/>
+    <path d="M256 66c26 0 40 18 40 42 0 28-18 50-40 50s-40-22-40-50c0-24 14-42 40-42z"/>
+  </g>
+  <path d="M212 100h88v17h-88z" fill="#0b2521"/>
+  <g fill="none" stroke="#0b2521" stroke-width="7" stroke-linecap="round">
+    <path d="M224 262c22 8 42 8 64 0M238 298c-10 44-18 86-22 134M256 300v136M274 298c10 44 18 86 22 134"/>
+  </g>
+</svg>
